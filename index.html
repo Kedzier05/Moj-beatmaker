@@ -24,6 +24,7 @@ input{width:100%}
 <h1>Mój Beatmaker</h1>
 <div id="grid"></div>
 <button id="play">Graj</button>
+<button id="clear" style="width:100%;padding:12px;margin-top:10px">Wyczyść</button>
 <label>Tempo: <span id="bpmv">90</span> BPM<input id="bpm" type="range" min="60" max="180" value="90"></label>
 <script>
 let ac, noise, timer, step = 0, next = 0;
@@ -73,7 +74,7 @@ names.forEach((name, i) => {
   cells[i] = pattern[i].map((_, s) => {
     const b = document.createElement('button');
     b.setAttribute('aria-label', name + ' krok ' + (s + 1));
-    b.onclick = () => { pattern[i][s] = !pattern[i][s]; b.classList.toggle('on'); };
+    b.onclick = () => { pattern[i][s] = !pattern[i][s]; b.classList.toggle('on'); save(); };
     steps.append(b); return b;
   });
   row.append(pad, steps); grid.append(row);
@@ -97,7 +98,22 @@ play.onclick = () => {
   init(); step = 0; next = ac.currentTime + 0.05;
   timer = setInterval(tick, 25); play.textContent = 'Stop';
 };
-bpm.oninput = () => bpmv.textContent = bpm.value;
+bpm.oninput = () => { bpmv.textContent = bpm.value; save(); };
+
+function save(){
+  try { localStorage.setItem('beat', JSON.stringify({pattern, bpm: bpm.value})); } catch (e) {}
+}
+function show(){
+  cells.forEach((r, i) => r.forEach((c, n) => c.classList.toggle('on', pattern[i][n])));
+  bpmv.textContent = bpm.value;
+}
+clear.onclick = () => {
+  pattern.forEach(p => p.fill(false)); show(); save();
+};
+try {
+  const d = JSON.parse(localStorage.getItem('beat'));
+  if (d) { d.pattern.forEach((p, i) => pattern[i].splice(0, 16, ...p)); bpm.value = d.bpm; show(); }
+} catch (e) {}
 </script>
 </body>
 </html>
