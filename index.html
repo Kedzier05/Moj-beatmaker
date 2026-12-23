@@ -607,6 +607,33 @@ function refresh(){
   [...list.children].slice(1).forEach((l,k)=>[...l.children].slice(1).forEach((c,n)=>c.classList.toggle('on',data.song[k][n])));
   sync();
 }
+const hit=el('button','','⭐ Trap-pop (cały utwór)',lib);
+lib.insertBefore(hit,add);
+hit.onclick=()=>{
+  const bars=[
+    // stopa, werbel, hi-hat, klask, rytm akordów, linia 808 (krok:wysokość)
+    ['x......x..x.....','................','x.x.x.x.x.x.xxx.','........x.......','x..x..x...x..x..',{0:5,7:5,10:12}],
+    ['x.....x...x..x..','..............x.','x.x.x.xxx.x.x.x.','........x.......','x..x..x...x.x...',{0:1,6:1,10:1,13:8}],
+    ['x......x.xx.....','................','xxx.x.x.x.x.xxxx','........x.......','x.x...x..x..x...',{0:8,7:8,9:8,10:12}],
+    ['x..x......x...x.','............x.xx','x.x.xxxxx.x.xxxx','........x.......','x..x..x.x.x.x.x.',{0:3,3:3,10:10,14:7}]
+  ];
+  bars.forEach(([k,sn,h,c,ch,bass],j)=>{
+    const row=t=>[...t].map(v=>v=='x');
+    data.pats[j]=[row(k),row(sn),row(h),row(c),Array.from({length:16},(_,s)=>s in bass),row(ch)];
+    data.pitch[j]=Array.from({length:16},(_,s)=>bass[s]||0);
+    data.song[j]=Array.from({length:8},(_,n)=>n%4==j);
+  });
+  data.chord=['Am','F','C','G'];
+  data.bpm=bpm.value=140;
+  data.vol=[90,75,45,70,80,55];
+  data.mute=names.map(()=>false);
+  data.pan=[0,0,12,-6,0,-10];
+  data.tune=names.map(()=>0);
+  data.track={v:[80,80,80,80,80,80],m:[0,0,0,0,0,0],s:[0,0,0,0,0,0]};
+  Object.assign(data.fx,{fala:60,atak:0,arp:0,poglos:22,echo:14,filtr:100,lowcut:0,kompresor:25,przester:8,lofi:0,glitch:0,chorus:20,tremolo:0,flanger:0,phaser:0,wah:0,ring:0,autopan:0,telefon:0,szerokosc:65,srodekMS:50,wielopasmo:0,bas:58,srodek:47,gora:55});
+  if(!song)mode.onclick();
+  step=bar=0;refresh();save();
+};
 const past=[JSON.stringify(data)],future=[],keep=save;
 save=()=>{keep();past.push(JSON.stringify(data));if(past.length>40)past.shift();future.length=0};
 const restore=s=>{Object.assign(data,JSON.parse(s));bpm.value=data.bpm;keep();refresh()};
