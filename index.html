@@ -3,7 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Mój Beatmaker</title>
+<title>RapStudio</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0b0912">
 <style>
 :root{color-scheme:dark}
 body{margin:0;background:#141618;color:#aab2b8;font:11px "Roboto Condensed",system-ui,sans-serif;user-select:none}
@@ -653,5 +655,6 @@ const g2=$('tl').getContext('2d'),lv=new Uint8Array(32);
 if(!data.song.some(r=>r.some(Boolean))){data.song[0].fill(true);refresh();}
 mode.onclick();sync();
 </script>
+<script>if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');</script>
 </body>
 </html>
