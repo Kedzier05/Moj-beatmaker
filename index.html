@@ -5,115 +5,180 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Mój Beatmaker</title>
 <style>
-body{margin:0;padding:16px;background:#1d2340;color:#f4f6ff;font-family:system-ui,sans-serif}
-h1{font-size:22px;margin:0 0 12px}
-button{border:0;border-radius:8px;background:#3a4270;color:inherit;font:inherit;touch-action:manipulation}
-.row{margin-bottom:14px}
-.pad{width:100%;padding:12px;margin-bottom:6px;text-align:left}
-.steps{display:grid;grid-template-columns:repeat(8,1fr);gap:4px}
-.steps button{height:38px}
-.steps button:nth-child(8n+1),.steps button:nth-child(8n+5){background:#515a91}
-.steps button.on{background:#ffc43d}
-.steps button.now{outline:3px solid #fff}
-#play{width:100%;padding:16px;font-size:18px;background:#ff5d73}
-label{display:block;margin:14px 0}
-input{width:100%}
+body{margin:0;background:#202427;color:#cfd6da;font:13px system-ui,sans-serif}
+header{position:sticky;top:0;z-index:2;background:#2d3337;border-bottom:2px solid #111;padding:6px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+button,input[type=number]{background:#424a50;color:inherit;border:1px solid #15181a;border-radius:3px;font:inherit;padding:7px 9px;touch-action:manipulation}
+button.on{background:#f0942b;color:#111}
+input[type=number]{width:52px;background:#101a14;color:#8dff9a;font-family:monospace}
+.scroll{overflow-x:auto}
+.line{display:flex;gap:3px;align-items:center;padding:3px 6px;width:max-content;border-bottom:1px solid #15181a}
+.name{position:sticky;left:0;width:74px;background:#353c41;text-align:left}
+.mute{width:28px;padding:7px 0}
+.step{width:28px;height:36px;padding:0;background:#565f66}
+.step.alt{background:#6e5157}
+.step.on{background:#ffb04a;box-shadow:inset 0 -6px #c96d12}
+.now{outline:2px solid #8dff9a}
+.key{height:28px;padding:0 6px}
+.note{height:28px}
+.clip{width:40px;height:40px;padding:0;background:#2b3135;border-radius:0}
+.clip.on{background:#3f8f86}
+.num{width:40px;text-align:center}
+.mix{display:flex;gap:6px;padding:10px 6px}
+.strip{flex:1;text-align:center;background:#353c41;padding:8px 0}
+.strip input{writing-mode:vertical-lr;direction:rtl;height:220px;accent-color:#f0942b}
+section{display:none}section.open{display:block}
 </style>
 </head>
 <body>
-<h1>Mój Beatmaker</h1>
-<div id="grid"></div>
-<button id="play">Graj</button>
-<button id="clear" style="width:100%;padding:12px;margin-top:10px">Wyczyść</button>
-<label>Tempo: <span id="bpmv">90</span> BPM<input id="bpm" type="range" min="60" max="180" value="90"></label>
+<header>
+<button id="play">▶</button>
+<button id="mode">Pattern</button>
+<input id="bpm" type="number" min="60" max="200" value="90" aria-label="BPM">
+<span id="pats"></span>
+<span style="width:100%"></span>
+<button data-tab="rack" class="on">Rack</button>
+<button data-tab="list">Playlista</button>
+<button data-tab="roll">Piano roll</button>
+<button data-tab="mixer">Mikser</button>
+<button id="clear">Wyczyść pattern</button>
+</header>
+<section id="rack" class="scroll open"></section>
+<section id="list" class="scroll"></section>
+<section id="roll" class="scroll"></section>
+<section id="mixer"><div class="mix"></div></section>
 <script>
-let ac, noise, timer, step = 0, next = 0;
-const names = ['Stopa','Werbel','Hi-hat','Klaskanie'];
-const pattern = names.map(() => Array(16).fill(false));
-const cells = [];
+const names=['Stopa','Werbel','Hi-hat','Klask','808'], P='ABCD';
+const empty=()=>names.map(()=>Array(16).fill(false));
+let data={pats:[...P].map(empty),song:[...P].map(()=>Array(8).fill(false)),vol:names.map(()=>80),mute:names.map(()=>false),bpm:90};
+try{
+  const n=JSON.parse(localStorage.getItem('studio')), old=JSON.parse(localStorage.getItem('beat'));
+  if(n) data=n; else if(old){old.pattern.forEach((r,i)=>data.pats[0][i]=r); data.bpm=old.bpm;}
+}catch(e){}
+data.pitch=data.pitch||[...P].map(()=>Array(16).fill(0));
+const save=()=>{try{localStorage.setItem('studio',JSON.stringify(data))}catch(e){}};
+let cur=0,song=false,ac,noise,out,timer,step=0,bar=0,next=0;
+const el=(tag,cls,text,parent)=>{const e=document.createElement(tag);e.className=cls;e.textContent=text;parent.append(e);return e;};
 
 function init(){
-  if (!ac) {
-    ac = new AudioContext();
-    noise = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
-    const d = noise.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  if(!ac){
+    ac=new AudioContext();
+    out=ac.createDynamicsCompressor(); out.connect(ac.destination);
+    noise=ac.createBuffer(1,ac.sampleRate,ac.sampleRate);
+    const d=noise.getChannelData(0);
+    for(let i=0;i<d.length;i++) d[i]=Math.random()*2-1;
   }
   ac.resume();
 }
-function env(t, vol, len){
-  const g = ac.createGain();
-  g.gain.setValueAtTime(vol, t);
-  g.gain.exponentialRampToValueAtTime(0.001, t + len);
-  g.connect(ac.destination);
-  return g;
+function env(t,vol,len){
+  const g=ac.createGain();
+  g.gain.setValueAtTime(Math.max(vol,.001),t);
+  g.gain.exponentialRampToValueAtTime(.001,t+len);
+  g.connect(out); return g;
 }
-function hiss(t, type, freq, vol, len){
-  const s = ac.createBufferSource(), f = ac.createBiquadFilter();
-  s.buffer = noise; f.type = type; f.frequency.value = freq;
-  s.connect(f).connect(env(t, vol, len));
-  s.start(t); s.stop(t + len);
-}
-function sound(i, t){
-  if (i === 0) {
-    const o = ac.createOscillator();
-    o.frequency.setValueAtTime(150, t);
-    o.frequency.exponentialRampToValueAtTime(45, t + 0.15);
-    o.connect(env(t, 1, 0.4)); o.start(t); o.stop(t + 0.4);
-  }
-  if (i === 1) hiss(t, 'highpass', 1500, 0.6, 0.2);
-  if (i === 2) hiss(t, 'highpass', 7000, 0.3, 0.05);
-  if (i === 3) [0, 0.015, 0.03].forEach(x => hiss(t + x, 'bandpass', 1200, 0.7, 0.1));
+function sound(i,t,semi=0){
+  if(data.mute[i]||!data.vol[i]) return;
+  const v=data.vol[i]/100;
+  const tone=(a,b,len)=>{const o=ac.createOscillator();o.frequency.setValueAtTime(a,t);o.frequency.exponentialRampToValueAtTime(b,t+.15);o.connect(env(t,v,len));o.start(t);o.stop(t+len);};
+  const hiss=(x,type,f,g,len)=>{const s=ac.createBufferSource(),q=ac.createBiquadFilter();s.buffer=noise;q.type=type;q.frequency.value=f;s.connect(q).connect(env(t+x,v*g,len));s.start(t+x);s.stop(t+x+len);};
+  if(i==0) tone(160,45,.35);
+  if(i==1) hiss(0,'highpass',1500,.7,.2);
+  if(i==2) hiss(0,'highpass',7500,.4,.05);
+  if(i==3) [0,.015,.03].forEach(x=>hiss(x,'bandpass',1200,.8,.1));
+  if(i==4){const f=41.2*2**(semi/12);tone(f*1.7,f,.9);}
 }
 
-names.forEach((name, i) => {
-  const row = document.createElement('div'); row.className = 'row';
-  const pad = document.createElement('button'); pad.className = 'pad'; pad.textContent = name;
-  pad.onclick = () => { init(); sound(i, ac.currentTime); };
-  const steps = document.createElement('div'); steps.className = 'steps';
-  cells[i] = pattern[i].map((_, s) => {
-    const b = document.createElement('button');
-    b.setAttribute('aria-label', name + ' krok ' + (s + 1));
-    b.onclick = () => { pattern[i][s] = !pattern[i][s]; b.classList.toggle('on'); save(); };
-    steps.append(b); return b;
+const cells=names.map((name,i)=>{
+  const line=el('div','line','',rack);
+  const pad=el('button','name',name,line);
+  pad.onclick=()=>{init();sound(i,ac.currentTime)};
+  const m=el('button','mute','M',line);
+  m.classList.toggle('on',data.mute[i]);
+  m.onclick=()=>{data.mute[i]=m.classList.toggle('on');save()};
+  return Array.from({length:16},(_,s)=>{
+    const b=el('button','step'+(Math.floor(s/4)%2?' alt':''),'',line);
+    b.setAttribute('aria-label',name+' '+(s+1));
+    b.onclick=()=>{const r=data.pats[cur][i];r[s]=!r[s];draw();save()};
+    return b;
   });
-  row.append(pad, steps); grid.append(row);
 });
-
+const head=el('div','line','',list);
+el('span','name','Takt',head);
+const nums=Array.from({length:8},(_,n)=>el('span','num',n+1,head));
+[...P].forEach((p,k)=>{
+  const line=el('div','line','',list);
+  el('span','name','Pattern '+p,line);
+  for(let n=0;n<8;n++){
+    const b=el('button','clip','',line);
+    b.classList.toggle('on',data.song[k][n]);
+    b.setAttribute('aria-label',p+' takt '+(n+1));
+    b.onclick=()=>{data.song[k][n]=b.classList.toggle('on');save()};
+  }
+});
+names.forEach((name,i)=>{
+  const s=el('label','strip',name,mixer.firstElementChild);
+  el('br','','',s);
+  const r=el('input','','',s);
+  r.type='range';r.value=data.vol[i];
+  r.oninput=()=>{data.vol[i]=+r.value;save()};
+});
+const tabs=[...P].map((p,k)=>{const b=el('button','',p,pats);b.onclick=()=>{cur=k;draw()};return b;});
+const keys=['E','F','F#','G','G#','A','A#','B','C','C#','D','D#','E2'];
+const notes=[];
+for(let h=12;h>=0;h--){
+  const line=el('div','line','',roll);
+  const key=el('button','name key',keys[h],line);
+  key.onclick=()=>{init();sound(4,ac.currentTime,h)};
+  notes[h]=Array.from({length:16},(_,s)=>{
+    const b=el('button','step note'+(Math.floor(s/4)%2?' alt':''),'',line);
+    b.setAttribute('aria-label',keys[h]+' krok '+(s+1));
+    b.onclick=()=>{
+      const r=data.pats[cur][4], off=r[s]&&data.pitch[cur][s]==h;
+      r[s]=!off;data.pitch[cur][s]=h;draw();save();
+      if(!off&&!timer){init();sound(4,ac.currentTime,h)}
+    };
+    return b;
+  });
+}
+function draw(){
+  notes.forEach((r,h)=>r.forEach((c,s)=>c.classList.toggle('on',data.pats[cur][4][s]&&data.pitch[cur][s]==h)));
+  cells.forEach((r,i)=>r.forEach((c,s)=>c.classList.toggle('on',data.pats[cur][i][s])));
+  tabs.forEach((b,k)=>b.classList.toggle('on',k==cur));
+}
 function tick(){
-  while (next < ac.currentTime + 0.1) {
-    const s = step, t = next;
-    pattern.forEach((p, i) => { if (p[s]) sound(i, t); });
-    setTimeout(() => cells.forEach(r => r.forEach((c, n) => c.classList.toggle('now', !!timer && n === s))), (t - ac.currentTime) * 1000);
-    next += 60 / bpm.value / 4;
-    step = (step + 1) % 16;
+  while(next<ac.currentTime+.1){
+    const s=step,n=bar,t=next;
+    data.pats.forEach((p,k)=>{
+      if(song?data.song[k][n]:k==cur) p.forEach((r,i)=>{if(r[s])sound(i,t,i==4?data.pitch[k][s]:0)});
+    });
+    setTimeout(()=>{
+      if(!timer) return;
+      cells.forEach(r=>r.forEach((c,x)=>c.classList.toggle('now',x==s)));
+      notes.forEach(r=>r.forEach((c,x)=>c.classList.toggle('now',x==s)));
+      nums.forEach((c,x)=>c.classList.toggle('now',song&&x==n));
+    },(t-ac.currentTime)*1000);
+    next+=60/Math.min(200,Math.max(60,data.bpm))/4;
+    step=(step+1)%16;
+    if(!step) bar=(bar+1)%8;
   }
 }
-play.onclick = () => {
-  if (timer) {
-    clearInterval(timer); timer = null; play.textContent = 'Graj';
-    cells.flat().forEach(c => c.classList.remove('now'));
+play.onclick=()=>{
+  if(timer){
+    clearInterval(timer);timer=null;play.textContent='▶';
+    document.querySelectorAll('.now').forEach(c=>c.classList.remove('now'));
     return;
   }
-  init(); step = 0; next = ac.currentTime + 0.05;
-  timer = setInterval(tick, 25); play.textContent = 'Stop';
+  init();step=bar=0;next=ac.currentTime+.05;
+  timer=setInterval(tick,25);play.textContent='■';
 };
-bpm.oninput = () => { bpmv.textContent = bpm.value; save(); };
-
-function save(){
-  try { localStorage.setItem('beat', JSON.stringify({pattern, bpm: bpm.value})); } catch (e) {}
-}
-function show(){
-  cells.forEach((r, i) => r.forEach((c, n) => c.classList.toggle('on', pattern[i][n])));
-  bpmv.textContent = bpm.value;
-}
-clear.onclick = () => {
-  pattern.forEach(p => p.fill(false)); show(); save();
-};
-try {
-  const d = JSON.parse(localStorage.getItem('beat'));
-  if (d) { d.pattern.forEach((p, i) => pattern[i].splice(0, 16, ...p)); bpm.value = d.bpm; show(); }
-} catch (e) {}
+mode.onclick=()=>{song=!song;mode.textContent=song?'Song':'Pattern';mode.classList.toggle('on',song)};
+bpm.value=data.bpm;
+bpm.oninput=()=>{data.bpm=+bpm.value;save()};
+clear.onclick=()=>{data.pats[cur]=empty();draw();save()};
+document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('[data-tab]').forEach(x=>x.classList.toggle('on',x==b));
+  document.querySelectorAll('section').forEach(x=>x.classList.toggle('open',x.id==b.dataset.tab));
+});
+draw();
 </script>
 </body>
 </html>
